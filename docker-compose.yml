@@ -1,0 +1,15 @@
+services:
+  freight-join:
+    build: .
+    image: freight-join-checker:latest
+    container_name: freight-join-checker
+    ports:
+      - "5000:5000"
+    volumes:
+      - freight_data:/data
+    environment:
+      APP_SECRET_KEY: change-me-in-production
+    restart: unless-stopped
+
+volumes:
+  freight_data:

@@ -1,0 +1,204 @@
+{% extends "base.html" %}
+{% block body %}
+
+{# ---------------- 当前版本 + 上传 ---------------- #}
+<section class="card">
+  <h2>① 数据上传与版本</h2>
+  <div class="grid2">
+    {% for kind, meta, versions, label, accept_note in [
+        ('t', t_meta, t_versions, '计费流水', '必需列：运单号、线路号、核定行号（无适用费率时留空）'),
+        ('p', p_meta, p_versions, '价目表', '必需列：行号（唯一）、线路号')] %}
+    <div>
+      <h3 style="margin:4px 0 8px;font-size:14px;">{{ label }}</h3>
+      <p class="muted" style="margin:0 0 8px;">{{ accept_note }}；其余同名列最多 12 个作为候选列。</p>
+      <form method="post" action="{{ url_for('upload', kind=kind) }}" enctype="multipart/form-data"
+            style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <input type="file" name="file" accept=".csv,text/csv" required>
+        <button class="primary" type="submit">上传并设为当前</button>
+      </form>
+      {% if meta %}
+      <table style="margin-top:10px;">
+        <tr><th>当前版本</th><td>v{{ meta.version_id }}（{{ meta.filename }}）</td></tr>
+        <tr><th>数据行数</th><td>{{ meta.row_count }}</td></tr>
+        <tr><th>候选列（{{ meta.candidates|length }}）</th><td>{{ meta.candidates|join('、') or '—' }}</td></tr>
+      </table>
+      {% else %}
+      <p class="muted" style="margin-top:10px;">尚未上传。</p>
+      {% endif %}
+      {% if versions|length > 1 %}
+      <details style="margin-top:8px;">
+        <summary class="muted">历史版本（{{ versions|length }}），可回切</summary>
+        <table style="margin-top:6px;">
+          <tr><th>版本</th><th>文件</th><th>行数</th><th>上传时间</th><th></th></tr>
+          {% for v in versions %}
+          <tr>
+            <td>v{{ v.version_id }}{% if meta and meta.version_id == v.version_id %} <span class="tag info">当前</span>{% endif %}</td>
+            <td>{{ v.filename }}</td><td>{{ v.row_count }}</td><td>{{ v.created_at }}</td>
+            <td>
+              <form class="inline" method="post" action="{{ url_for('use_version', kind=kind, version_id=v.version_id) }}">
+                <button type="submit" class="small">使用此版本</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </table>
+      </details>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  <p class="muted" style="margin:14px 0 0;">
+    样例下载：
+    <a href="{{ url_for('sample', name='flow.csv') }}">样例计费流水 CSV</a> ·
+    <a href="{{ url_for('sample', name='price.csv') }}">样例价目表 CSV</a> ·
+    <a href="{{ url_for('sample', name='nosolution_flow.csv') }}">无解样例流水</a> ·
+    <a href="{{ url_for('sample', name='nosolution_price.csv') }}">无解样例价目表</a>
+  </p>
+</section>
+
+{# ---------------- 候选列勾选 ---------------- #}
+{% if t_meta and p_meta %}
+{% set common = p_meta.candidates | select('in', t_meta.candidates) | list %}
+<section class="card">
+  <h2>② 候选列（同名，按文本比较；线路号始终等值连接）</h2>
+  {% if common %}
+  <form method="post" action="{{ url_for('verify') }}">
+    <div class="checks">
+      {% for c in common %}
+      <label><input type="checkbox" name="candidate" value="{{ c }}"
+        {% if c in (selected or []) %}checked{% endif %}> {{ c }}</label>
+      {% endfor %}
+    </div>
+    <div class="actions">
+      <button type="submit">校验勾选列</button>
+    </div>
+  </form>
+  <form class="inline" method="post" action="{{ url_for('solve') }}" style="margin-top:10px;">
+    <button class="primary" type="submit">自动求附加列最少的 ON 条件</button>
+  </form>
+  <p class="muted" style="margin-top:10px;">
+    求解基于当前时点的两张表快照；之后可以继续上传新版本换表，已保存的条件不会被改写。
+  </p>
+  {% else %}
+  <p class="tag bad">两表没有同名候选列</p>
+  {% endif %}
+</section>
+{% endif %}
+
+{# ---------------- 历史求解记录 ---------------- #}
+<section class="card">
+  <h2>③ 求解历史</h2>
+  {% if solutions %}
+  <table>
+    <tr><th>#</th><th>基于版本（流水/价目）</th><th>附加列</th><th>列数</th><th>状态</th><th>时间</th><th></th></tr>
+    {% for s in solutions %}
+    {% set s_stale = (s.t_version != current.t or s.p_version != current.p) %}
+    <tr>
+      <td>#{{ s.id }}</td>
+      <td>v{{ s.t_version }} / v{{ s.p_version }}</td>
+      <td>{{ s.subset|join('、') }}</td>
+      <td>{{ s.subset|length }}</td>
+      <td>
+        {% if s_stale %}<span class="tag warn">版本已变，需重新核准</span>
+        {% else %}<span class="tag ok">当前版本</span>{% endif %}
+      </td>
+      <td>{{ s.created_at }}</td>
+      <td><a class="btn small" href="{{ url_for('view_solution', solution_id=s.id) }}">查看</a></td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="muted">暂无求解记录。</p>
+  {% endif %}
+</section>
+
+{# ---------------- 单条记录详情 ---------------- #}
+{% if solution %}
+<section class="card">
+  <h2>求解记录 #{{ solution.id }} 详情</h2>
+  {% if stale %}
+  <div class="stale-banner">
+    该条件基于旧时点版本（流水 v{{ solution.t_version }} / 价目表 v{{ solution.p_version }}），
+    当前版本为（流水 v{{ current.t }} / 价目表 v{{ current.p }}）。
+    按规则只提示<b>重新核准</b>，不自动重算、不改写旧条件；如需在当前版本上验证，请回到②重新求解。
+    <form class="inline" method="post" action="{{ url_for('reapprove', solution_id=solution.id) }}" style="margin-top:8px;">
+      <button type="submit">我已知悉，标记重新核准提示</button>
+    </form>
+  </div>
+  {% endif %}
+  {% set r = solution.report %}
+  <dl class="kv">
+    <dt>附加列（最少 {{ r.minimal_size }} 个）</dt><dd>{{ r.subset|join('、') }}</dd>
+    <dt>同规模其他解</dt><dd>{{ r.alternatives|length }} 组
+      {% if r.alternatives %}：{% for a in r.alternatives %}{{ a|join('+') }}{% if not loop.last %}；{% endif %}{% endfor %}{% endif %}</dd>
+    <dt>危险配对数</dt><dd>{{ r.threat_pair_count }}</dd>
+    <dt>核对统计</dt>
+    <dd>核定流水正确配对 {{ r.stats.approved_ok }} 笔、异常 {{ r.stats.approved_bad }} 笔；
+        无费率流水保持无匹配 {{ r.stats.no_rate_ok }} 笔、误匹配 {{ r.stats.no_rate_bad }} 笔；
+        最终连接共 {{ r.stats.join_pairs }} 对。</dd>
+  </dl>
+  <h3 style="font-size:14px;margin:14px 0 6px;">ON 条件（逻辑列名）</h3>
+  <pre>{{ r.on_clause_named }}</pre>
+  <h3 style="font-size:14px;margin:14px 0 6px;">可直接在 SQLite 执行的 SQL</h3>
+  <pre>{{ r.executable_sql }}</pre>
+</section>
+{% endif %}
+
+{# ---------------- 最近一次求解/校验结果 ---------------- #}
+{% if last_report %}
+<section class="card">
+  <h2>最近一次{{ '求解' if last_report.solvable is defined else '校验' }}结果</h2>
+  {% if last_report.solvable is defined and not last_report.solvable %}
+    <p class="tag bad">无解：没有任何候选列组合能同时满足全部配对约束</p>
+    {% for reason in last_report.reasons %}
+      <div class="reason">{{ reason.message }}</div>
+    {% endfor %}
+    {% if last_report.stage == 'threat' %}
+    <p class="muted">说明：这些同线路号记录在全部候选列上都无法区分，增加候选列或修正源数据后才可能有解。</p>
+    {% elif last_report.stage == 'precheck' %}
+    <p class="muted">说明：问题出在核定行号本身（不存在或线路号不一致），调整流水/价目表数据后再试。</p>
+    {% endif %}
+  {% elif last_report.solvable %}
+    <p><span class="tag ok">有解</span> 最小附加列数：<b>{{ last_report.minimal_size }}</b>，
+       选用列：{{ last_report.subset|join('、') }}</p>
+    <dl class="kv">
+      <dt>同规模其他解</dt><dd>{{ last_report.alternatives|length }} 组
+        {% if last_report.alternatives %}：{% for a in last_report.alternatives %}{{ a|join('+') }}{% if not loop.last %}；{% endif %}{% endfor %}{% endif %}</dd>
+      <dt>统计</dt>
+      <dd>核定正确 {{ last_report.stats.approved_ok }} / 异常 {{ last_report.stats.approved_bad }}；
+          无费率保持空匹配 {{ last_report.stats.no_rate_ok }} / 误匹配 {{ last_report.stats.no_rate_bad }}；
+          连接总对数 {{ last_report.stats.join_pairs }}</dd>
+    </dl>
+    <h3 style="font-size:14px;margin:14px 0 6px;">ON 条件（逻辑列名）</h3>
+    <pre>{{ last_report.on_clause_named }}</pre>
+    <h3 style="font-size:14px;margin:14px 0 6px;">可执行 SQL</h3>
+    <pre>{{ last_report.executable_sql }}</pre>
+  {% else %}
+    {# 手工校验报告 #}
+    {% if last_report.precheck_reasons %}
+      <p class="tag bad">前置校验未通过</p>
+      {% for reason in last_report.precheck_reasons %}<div class="reason">{{ reason.message }}</div>{% endfor %}
+    {% endif %}
+    <p>校验结论：
+      {% if last_report.valid %}<span class="tag ok">通过</span>
+      {% else %}<span class="tag bad">未通过</span>{% endif %}
+    </p>
+    <dl class="kv">
+      <dt>勾选列</dt><dd>{{ last_report.subset|join('、') or '（无）' }}</dd>
+      <dt>统计</dt>
+      <dd>核定正确 {{ last_report.stats.approved_ok }} / 异常 {{ last_report.stats.approved_bad }}；
+          无费率保持空匹配 {{ last_report.stats.no_rate_ok }} / 误匹配 {{ last_report.stats.no_rate_bad }}；
+          连接总对数 {{ last_report.stats.join_pairs }}</dd>
+    </dl>
+    {% if last_report.violations %}
+      {% for v in last_report.violations %}<div class="reason">{{ v.message }}</div>{% endfor %}
+    {% endif %}
+    <h3 style="font-size:14px;margin:14px 0 6px;">ON 条件（逻辑列名）</h3>
+    <pre>{{ last_report.on_clause_named }}</pre>
+    <h3 style="font-size:14px;margin:14px 0 6px;">可执行 SQL</h3>
+    <pre>{{ last_report.executable_sql }}</pre>
+  {% endif %}
+</section>
+{% endif %}
+
+{% endblock %}

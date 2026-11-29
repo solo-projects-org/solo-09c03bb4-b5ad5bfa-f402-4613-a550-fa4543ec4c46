@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>货运结算费率连接核对</title>
+  <style>
+    :root { --bd:#d7dbe0; --bg:#f6f8fa; --blue:#1f6feb; --red:#cf222e; --green:#1a7f37; --amber:#9a6700; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: "PingFang SC","Microsoft YaHei","Noto Sans CJK SC",system-ui,sans-serif; color:#1f2328; background:var(--bg); }
+    header { background:#0d1117; color:#fff; padding:16px 28px; }
+    header h1 { margin:0; font-size:20px; }
+    header p { margin:6px 0 0; color:#9da7b3; font-size:13px; }
+    main { max-width:1180px; margin:22px auto; padding:0 18px; display:grid; gap:18px; }
+    .card { background:#fff; border:1px solid var(--bd); border-radius:10px; padding:18px 20px; }
+    .card h2 { margin:0 0 12px; font-size:16px; }
+    .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+    @media (max-width:860px){ .grid2 { grid-template-columns:1fr; } }
+    table { border-collapse:collapse; width:100%; font-size:13px; }
+    th,td { border:1px solid var(--bd); padding:6px 9px; text-align:left; }
+    th { background:var(--bg); }
+    .tag { display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:600; }
+    .tag.ok { background:#dafbe1; color:var(--green); }
+    .tag.bad { background:#ffebe9; color:var(--red); }
+    .tag.warn { background:#fff8c5; color:var(--amber); }
+    .tag.info { background:#ddf4ff; color:var(--blue); }
+    .muted { color:#656d76; font-size:12px; }
+    form.inline { display:inline; }
+    button, .btn { font:inherit; border:1px solid var(--bd); background:#fff; border-radius:8px; padding:7px 14px; cursor:pointer; text-decoration:none; display:inline-block; color:#1f2328; }
+    button.primary { background:var(--blue); border-color:var(--blue); color:#fff; }
+    button:hover, .btn:hover { border-color:#8c959f; }
+    .flashes { margin:0 0 14px; padding:0; list-style:none; display:grid; gap:8px; }
+    .flashes li { padding:10px 14px; border-radius:8px; font-size:13px; border:1px solid; }
+    .flashes li.success { background:#dafbe1; border-color:#aceebb; color:var(--green); }
+    .flashes li.error { background:#ffebe9; border-color:#ffabaf; color:var(--red); }
+    .flashes li.message { background:#ddf4ff; border-color:#b6dcff; color:var(--blue); }
+    code,pre { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+    pre { background:#0d1117; color:#e6edf3; padding:14px; border-radius:8px; overflow-x:auto; font-size:12.5px; line-height:1.55; }
+    .checks { display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); gap:8px; margin:10px 0; }
+    .checks label { border:1px solid var(--bd); border-radius:8px; padding:8px 10px; font-size:13px; display:flex; gap:8px; align-items:center; }
+    .checks label:hover { border-color:var(--blue); }
+    .reason { border-left:3px solid var(--red); padding:8px 12px; background:#fff5f5; margin:8px 0; font-size:13px; border-radius:0 8px 8px 0; }
+    .kv { display:grid; grid-template-columns:140px 1fr; gap:6px 12px; font-size:13px; }
+    .kv dt { color:#656d76; } .kv dd { margin:0; }
+    .stale-banner { background:#fff8c5; border:1px solid #eac54f; color:var(--amber); padding:10px 14px; border-radius:8px; font-size:13px; margin-bottom:12px; }
+    .actions { display:flex; gap:10px; flex-wrap:wrap; }
+    .small { font-size:12px; }
+  </style>
+</head>
+<body>
+<header>
+  <h1>货运结算 · 费率连接列核对</h1>
+  <p>上传计费流水与价目表（SQLite 存储），求附加列最少的等值连接 ON 条件；线路号恒参与连接，空值按 SQL NULL 处理。</p>
+</header>
+<main>
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+      <ul class="flashes">
+        {% for category, message in messages %}
+          <li class="{{ category }}">{{ message }}</li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+  {% endwith %}
+  {% block body %}{% endblock %}
+</main>
+</body>
+</html>
